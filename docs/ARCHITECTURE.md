@@ -1,87 +1,48 @@
 # ARCHITECTURE
 
-Two signal chains. **Route A (on-goggle OpenOFDM) is the main line**; Route B (external RX →
-USB) is the both-goggle fallback.
-
-## Route A — on-goggle OpenOFDM (main line)
+One signal chain: the goggles' own radio receives, the goggles decode, the panel shows it.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ AIR — open digital VTX (OpenOFDM / HDZero-family, fpvOS / Open8030)        │
-│   camera → OFDM modulator → 5.8 GHz TX                                     │
+│ AIR — 5.8 GHz digital VTX (OpenOFDM today; fpvOS / OpenIPC later)          │
 └───────────────────────────────────────┬────────────────────────────────────┘
-                                         │  5.8 GHz over the air (no SBC, no cable)
+                                         │  over the air — no external receiver
 ┌───────────────────────────────────────▼────────────────────────────────────┐
-│ DJI GOGGLE — own O4 / Sparrow2 radio (G3: 4 RX antennas)                   │
-│   engine E3T  : raw-IQ hook on the host  ──┐                               │
-│   engine DSP  : on-chip CEVA-XC demod      ├─► OFDM demod → H.265 → panel  │
-│   engine 4ant : 4-antenna MRC (WIP)      ──┘   + on-goggle DVR, MSP OSD    │
-│   receive-only · RAM-only · stock radio restored on exit                   │
+│ DJI GOGGLE — own Sparrow2 / O4 radio (G3: 4 RX chains; N3: ~2)              │
+│   L1C / RXDFE capture (27 MS/s wide, 17 MS/s narrow)                        │
+│   ├─ E3T  : 6-bit I/Q over internal USB → A55 host OFDM demod (+MRC4)       │
+│   ├─ DSP  : on-chip CEVA-XC demod (AP + CP + DSP)                           │
+│   └─ 4ant : on-chip 4-antenna MRC (WIP)                                     │
+│   → DCT video cells → frame → panel   + DVR, MSP DisplayPort OSD, HUD      │
+│   receive-only · RAM-only · stock O4 restored on exit or reboot            │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-Upstream code (`earlynerd` canonical, `fpvdangy` flown reference). **This project contributes
-to Route A off-device**: the whole demod is simulatable on a PC, so the work is DSP kernels,
-tooling, OSD, docs, and the architecture decision — not running goggles.
+## Where this project works
 
-```
-digital-goggles-link Route-A workbench (no goggles)
-  test/ofdm_tx.h        synthetic OpenOFDM transmitter
-  test/test_ofdm_e2e.cpp host end-to-end decode test
-  dsp/ceva_sim.py       strict-timing CEVA-XC DSP simulator  (+ ceva_asm.py)
-  tools/dvrfix.py …     PC-side DVR/latency repair + regression tests
-  test/ofdm_replay_eval  replay saved OTA IQ captures through the demod
-```
+Most work happens against the upstream repos and goes back as PRs. Off-device workbench (no
+goggles needed):
 
-Only the live-silicon timing gate and flight tests need a physical Goggles 3 (`zv902`,
-fw `01.00.1600`). The N3 (`zv300`) has no OpenOFDM build yet — that is Track N, gated on root.
+| Tool (upstream) | Use |
+|---|---|
+| `test/ofdm_tx.h` | synthetic transmitter |
+| `test/test_ofdm_e2e.cpp` | host end-to-end decode |
+| `dsp/ceva_sim.py`, `dsp/ceva_asm.py` | strict-timing CEVA-XC simulator + assembler |
+| `test/ofdm_replay_eval.py` | replay saved E3T IQ captures through a demod |
+| `tools/dvrfix.py` etc. | PC-side DVR / latency repair |
 
-## Route B — external RX → USB display injection (fallback)
+On-device (G3, RAM-only): install / exit / restore checks, noise-floor per gain step, logged A/B
+flights, E3T IQ captures.
 
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│ AIR — legal OpenIPC / WFB-ng VTX (5.8 GHz)                                 │
-│   camera → H.265/H.264 encoder → wfb-ng TX (WiFi injection)                │
-└───────────────────────────────────────┬────────────────────────────────────┘
-                                         │  5.8 GHz WiFi broadcast (FEC, no association)
-┌───────────────────────────────────────▼────────────────────────────────────┐
-│ GROUND SBC (src/ground-rx/)                                                 │
-│   WiFi NIC (RTL8812AU/BU) monitor mode → wfb-ng RX+FEC → H.265 stream       │
-│     → [optional] MSP-DisplayPort OSD composite → low-latency repacketizer   │
-└───────────────────────────────────────┬────────────────────────────────────┘
-                                         │  USB cable
-┌───────────────────────────────────────▼────────────────────────────────────┐
-│ GOGGLE (src/goggle-sink/ — one interface, three backends)                  │
-│   N3 (zv300, rooted fw 0900):  RNDIS USB video-in  (ArmasF31-style)        │
-│   G3 (zv902, fw 1600):         root USB service-mode display (Shramko)     │
-│   either (rooted):             OpenDJI duss_hal_display_push_frame hook     │
-│     → goggle H.265 decoder → display plane                                 │
-└──────────────────────────────────────────────────────────────────────────┘
-```
+## Future receive paths on the same chain
 
-## Component responsibilities
-
-- **Route A workbench** (`dsp/`, `test/`, `tools/` mirrored/forked from upstream) — PC-only
-  decoder/DSP/tooling work; selected backends built from source, `SHA256SUMS` per binary.
-- **`src/ground-rx/`** (Route B) — radio-to-frames on the SBC; pure Linux userspace + `wfb-ng`.
-- **`src/goggle-sink/`** (Route B) — the USB leg; one `sink` interface, three backends; each
-  declares what it writes on the goggle and how it restores stock; selected by verified model
-  identity (`zv300` / `zv902`).
-- **`tools/latency-bench/`** — glass-to-glass and per-stage latency (camera LED → on-screen,
-  high-fps capture), so every optimization is measured.
-
-## Latency, measured where known
-
-| Route / stage | Figure |
-|---|---:|
-| **A** OpenOFDM on-goggle (fpvdangy, one G3) | ~17–35 ms engine-dependent, vs ~22 ms native |
-| **B** Air encode + wfb-ng link | ~10–15 ms (target) |
-| **B** SBC RX + FEC + decode | ~10–20 ms (target) |
-| **B** USB inject + goggle decode + scanout | ~20–40 ms (Shramko ~46 ms class, to be reduced) |
-| **B** glass-to-glass | ~50–70 ms start; drive down in B3 |
+- **fpvOS / Open8030:** capture at 15.36 MS/s → resample to 5.6/11.2 MS/s → OFDM sync/FFT/MRC →
+  802.16e QC-LDPC → H.265 → goggle hardware decoder. Receive-only spectator only.
+- **OpenIPC / wfb-ng:** HT20 captured at 27/30.72 MS/s → software 802.11n RX → wfb FEC → H.265 →
+  hardware decoder. Research; prove offline first.
 
 ## What we deliberately do NOT build
 
-- No video transmitter of any kind on the goggles.
-- No radio-firmware, calibration, NVRAM, or bootloader writes.
-- No N3 demod bring-up before a reversible N3 root path is proven (Track N / N-DP0).
+- No transmitter of any kind on the goggles.
+- No external receiver, SBC, capture box or USB display injection.
+- No persistent radio-firmware, calibration, NVRAM or bootloader writes.
