@@ -28,7 +28,9 @@ DVR records ~41–49 fps and plays 8–12 % slow.
 1. **Contribute to the OpenOFDM line** — offline fixes (DSP, decoder, tooling, docs) and careful,
    logged hardware testing on a Goggles 3. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 2. **Understand the waveform properly** — [`docs/OPENOFDM-PHY.md`](docs/OPENOFDM-PHY.md).
-3. **Review what exists and fix what is wrong** — [`docs/REVIEW.md`](docs/REVIEW.md).
+3. **Review what exists and fix what is wrong** — [`docs/REVIEW.md`](docs/REVIEW.md), and the
+   ranked, measurable plan to reach stock-level range and latency —
+   [`docs/ENGINEERING-PLAN.md`](docs/ENGINEERING-PLAN.md).
 4. **Find the path to other HD systems on the same radio** (open fpvOS/Open8030 air units, OpenIPC
    / wfb-ng through the raw-IQ hook) and, later, to the **N3** —
    [`docs/FEASIBILITY.md`](docs/FEASIBILITY.md).

@@ -14,7 +14,14 @@ Read the fork's README, `docs/TECHNICAL.md`, `SETTINGS.md`, `MEASUREMENTS.md` an
 install docs. Join the Discord linked in the fork README and send the introduction. GitHub has no
 issues on either repo; Reddit has no audience for this yet.
 
-## 2. Offline PR #1 — known-sign comb pilots in the on-chip demod (no hardware)
+## 1b. Off-device backup and the safety fixes come first
+Detailed, ranked plan: [`ENGINEERING-PLAN.md`](ENGINEERING-PLAN.md). Before **any** further G3
+session: `adb pull` the calibration and firmware-set `amt.bin` / `rf_nvram.bin` / `cp_nvram.bin`
+and record SHA-256 off-device (WP00), then the fail-closed restore ladder (WP2). Biggest cheap
+range win once a harness proves it: make the existing `v4` receiver the default instead of `Flown`
+(WP4) — it already has known-sign pilots, SEQ, `agc_step` and per-frame DC removal.
+
+## 2. Offline PR — known-sign comb pilots in the on-chip demod (no hardware)
 Port the pilot PRBS (1 + x² + x¹¹, seed `0x2b1`, `view/ofdm_channel.c`) into
 `hook/s2/s2_ofdm_demod.h`, replacing the square / root / naive unwrap ([`REVIEW.md`](REVIEW.md)
 #1). Prove it in the host DSP simulator on replayed or synthetic IQ before proposing it. Read the
