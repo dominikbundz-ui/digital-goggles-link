@@ -1,70 +1,82 @@
 # digital-goggles-link
 
-Show an **open digital FPV link** on **DJI Goggles 3** (`zv902`) **and DJI Goggles N3**
-(`zv300`) over USB — without analog, without an HDMI capture box on the goggle side, and
-without ever making the goggles transmit.
+Bring an **open digital FPV picture** to **DJI Goggles 3** (`zv902`) and **DJI Goggles N3**
+(`zv300`) — without analog, without an HDMI capture box, and **without ever making the goggles
+transmit**.
 
-**Both goggles are first-class targets.** They share one architecture; only the goggle-side
-USB sink backend differs (G3 service mode vs N3 RNDIS). See the parity note under *Status*.
+The main line is now **OpenOFDM received on the goggles' own Sparrow2 radio** — because, as of
+December 2026, that route *actually flies* on a physical Goggles 3 (live 720p60, receive-only).
+A second, both-goggle route (external open receiver → USB display injection) is kept as the
+fallback that needs no on-goggle radio work and that an N3 owner can run today.
 
-> **One hard rule (owner's):** the goggles must stay usable. No step runs without a backup +
-> restore path that is known to work at the current access level. See
-> [`AGENTS.md`](AGENTS.md).
+> **One hard rule (owner's):** the goggles must stay usable. No device step runs without a
+> backup + restore path proven at the current access level. See [`AGENTS.md`](AGENTS.md).
 
-## What it is
+## Two routes, one goal
 
-A pocket **ground pipeline** that receives a fully-open digital FPV video link on a small
-single-board computer (SBC), decodes it, and pushes the picture into the DJI goggles through
-the goggles' **existing, proven USB display path** — the same mechanism that already works
-for PC/simulator mirroring.
+### Route A — on-goggle OpenOFDM (the main line) ★
+
+Receive an open digital 5.8 GHz FPV link **on the goggles' own O4/Sparrow2 radio and CEVA-XC
+DSP**, decode it on-device, show it on the panel. No SBC, no cable, lowest latency.
 
 ```
-Open digital VTX (OpenIPC / WFB-ng, 5.8 GHz)
-   )))  WiFi NIC in monitor mode on a ground SBC (Radxa Zero 3 / Pi Zero 2 W class)
-     ──► wfb-ng RX + FEC  ──►  H.265/H.264 elementary stream
-       ──► low-latency repacketizer  ──USB──►  DJI goggle display sink
-                                                 ├── G3  (fw 1600, rooted): USB service-mode display
-                                                 └── N3  (fw 0900, rooted): RNDIS USB video in
+Open digital VTX (OpenOFDM / fpvOS / Open8030, 5.8 GHz)
+   )))  DJI goggle's OWN Sparrow2 O4 radio (4 RX antennas on G3)
+     ──► raw-IQ hook (E3T) OR on-chip CEVA-XC DSP demod  ──►  H.265 → panel
+                                                              + on-goggle DVR, MSP OSD
 ```
 
-The **novel software** is only the ground pipeline and the goggle-side sink adapter. The two
-hardest things other projects fight — decoding a foreign waveform on the Sparrow2 DSP, and
-transmitting an uplink from the goggles — are **avoided entirely**. (This also means the route
-fits the **N3, which is receive-only and cannot transmit at all**.)
+This is real, working, open-source today — the **tinkerglass OpenOFDM mods**:
+- **[earlynerd/tinkerglass-mod-open-ofdm](https://github.com/earlynerd/tinkerglass-mod-open-ofdm)** — the canonical development line (Phase D/E roadmap, on-chip DSP).
+- **[fpvdangy/dji-goggles-3-dangy-ofdm](https://github.com/fpvdangy/dji-goggles-3-dangy-ofdm)** — the *flown reference*: live 720p60 16:9 on a real Goggles 3, three engines (E3T / DSP / DSP-4-antenna), latency ~17–35 ms vs ~22 ms native, on-goggle DVR. **Experimental**, RAM-only, strictly receive-only, stock radio restored on exit.
 
-## Why this route (not the others)
+**digital-goggles-link's role on Route A is PC-side / offline contributor and downstream
+integrator**, because the whole demod chain is receive-only and *fully simulatable on a laptop*
+(synthetic TX, host end-to-end decode test, strict-timing CEVA-XC DSP simulator). You can do
+genuine decoder/DSP engineering and tooling that gates the live work **without ever touching a
+Goggles 3**. Only the final live-silicon / flight gates need a physical G3.
 
-| Route | Non-analog? | Works today? | Goggle TX? | Firmware-radio risk | Both goggles? |
-|---|---|---|---|---|---|
-| **This (external RX → USB inject)** | ✅ digital | halves proven, integration new | **no** | **none** (volatile root, USB only) | ✅ G3 + N3 |
-| Sparrow2 digital RX (fpvOS/OpenOFDM) | ✅ digital | alpha, **no live video** | **yes** (bind) | high (encrypted CP wall) | ✗ G3-only; N3 can't TX |
-| Analog on Sparrow2 (Shramko/Visor/raven) | ✗ analog | yes (G3); N3 demoed on fw 0900 | no | medium (N3 needs /vendor writes) | partial |
-| HDMI capture box → goggle | ✅ digital | **impossible** (no HDMI/analog-in) | no | — | ✗ |
+### Route B — external open RX → USB display injection (fallback, both goggles) 
 
-## Target hardware
+Receive the open link on a small SBC and push the picture into the goggles over the **proven
+USB display path** (the mechanism that already mirrors a PC/sim screen). Avoids all on-goggle
+radio work; higher latency (tethered). This is the route an **N3 owner can actually run today**,
+and it is model-agnostic.
 
-- **Goggles (display):** DJI Goggles 3 **or** DJI Goggles N3 — equal targets.
-- **Air (source):** any OpenIPC / WFB-ng air unit. HDZero / Walksnail possible later via an
-  HDMI/USB capture source (worse latency).
-- **Ground SBC:** a small Linux board with a WFB-capable WiFi NIC (RTL8812AU/BU class).
+```
+Open VTX ))) WiFi NIC (monitor) on SBC → wfb-ng RX+FEC → H.265 → USB → goggle display sink
+                                            G3: root USB service-mode  |  N3: RNDIS USB-in
+```
+
+## Where this leaves you (honest, because you own an N3)
+
+**You own a Goggles N3, not a Goggles 3 — and the OpenOFDM mods run on Goggles 3 only**
+(`zv902`, fw `01.00.1600`). So on *your* hardware you cannot run or flight-test the main line.
+Your real leverage is split three ways:
+
+1. **PC-side OpenOFDM work (no goggles needed)** — DSP kernels in the simulator, the DVR-repair
+   tooling, OSD, docs, build/CI, and architecture decisions. This is where you contribute to
+   the main line right now. See [`docs/ROADMAP.md`](docs/ROADMAP.md) → *Track O*.
+2. **Route B on your N3** — the only end-to-end picture you can bring up on your own hardware,
+   once an N3 access path exists (see the wall below).
+3. **The N3 OpenOFDM frontier** — porting on-goggle OpenOFDM reception to the N3 is the one
+   thing original to your hardware, but it is gated *first* on N3 root. See *Track N*.
+
+## Open questions that gate spending money
+
+- **Is "OpenOFDM" actually the HDZero waveform family?** The decoder in all these mods is
+  kepyur's reverse-engineered **HDZero** decoder (via Auburn/fpvDROID). So the common claim
+  that "OpenOFDM ≠ HDZero, incompatible" is **unverified and probably wrong**. Settle this
+  before buying a transmitter — see [`docs/FEASIBILITY.md`](docs/FEASIBILITY.md).
+- **N3 access.** Public N3 root exists only on fw `0900`; your fw `1300` has no public root and
+  downgrade is reported blocked. Decision Point 0 must resolve this before any N3 device work.
 
 ## Status
 
-Design / scaffold. Nothing here runs yet. See [`docs/ROADMAP.md`](docs/ROADMAP.md) and
-[`docs/FEASIBILITY.md`](docs/FEASIBILITY.md).
-
-**Readiness is asymmetric, and honesty about it is the point:**
-- **G3** — the enabling step (root via DJI USB service mode on fw `01.00.1600`) **exists today**
-  (tinkerglass / OpenDJI / Shramko). G3 can be worked on now.
-- **N3** — public root is confirmed only on fw `0900`, was **patched in fw `1000`**, and the
-  owner's fw `1300` has **no working root** (a real N3/1300 report shows ADB activation
-  failing; the `body=d6` step is unresolved). **No documented downgrade `1300 → 0900`** exists,
-  and the slots are signed + dm-verity. So the N3 target is gated on an access path that does
-  not exist publicly yet — Decision Point 0 must resolve it before any N3 work.
-
-Both remain first-class in the design; N3 simply has a harder front door right now.
+Design / scaffold + a contribution plan against the live OpenOFDM upstreams. Nothing in `src/`
+runs yet. Not affiliated with DJI, Artosyn, Divimath/HDZero, OpenIPC, or any vendor.
 
 ## License
 
-AGPL-3.0-or-later (matching the surrounding DJI-goggle open ecosystem). Not affiliated with,
-authorized, or endorsed by DJI, Artosyn, OpenIPC, or any vendor.
+AGPL-3.0-or-later (matching the OpenOFDM mods it builds on; their decoder bits are GPL-2.0, the
+OSD font GPL-3.0). Strictly receive-only, RAM-only, clean-room — inherited discipline.
