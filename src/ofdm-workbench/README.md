@@ -37,4 +37,4 @@ python3 -m ofdmsim.experiments --quick
 python3 -m ofdmsim.experiments
 ```
 
-The full run writes `results/RESULTS.md` and `results/results.json` (about half an hour on 4 cores).
+The full run writes `results/RESULTS.md` and `results/results.json` (about 1.5 h on 4 cores). Findings of the first run: [`../../docs/SIMULATION-RESULTS.md`](../../docs/SIMULATION-RESULTS.md).
